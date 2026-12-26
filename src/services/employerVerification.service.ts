@@ -10,6 +10,7 @@ import {
   savePrivateFile,
 } from "../utils/storage";
 import { createNotification } from "./notification.service";
+import { referralService } from "./referral.service";
 import { recordAuditLog } from "./audit.service";
 
 const employerDocPayloadSchema = z.object({
@@ -60,6 +61,10 @@ async function syncEmployerVerificationStatus(
     where: { id: employer.userId },
     data: { isVerified: nextStatus === "VERIFIED" },
   });
+
+  if (nextStatus === "VERIFIED") {
+    await referralService.handleEmployerVerified(tx, employer.userId);
+  }
 }
 
 export const employerVerificationService = {

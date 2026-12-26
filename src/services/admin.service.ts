@@ -147,6 +147,20 @@ const newsPayloadSchema = z.object({
   author: z.string().trim().min(2).max(150).default("D5 Connect Editorial"),
   authorDesignation: z.string().trim().max(150).optional().nullable(),
   coverImage: z.string().trim().optional().nullable(),
+  mediaType: z.enum(["IMAGE", "CAROUSEL", "VIDEO"]).default("IMAGE"),
+  mediaItems: z
+    .array(
+      z.object({
+        url: z.string().trim().min(1),
+        caption: z.string().trim().max(300).optional().nullable(),
+        order: z.number().int().min(0).optional(),
+      })
+    )
+    .optional()
+    .nullable(),
+  videoUrl: z.string().trim().optional().nullable(),
+  videoThumbnailUrl: z.string().trim().optional().nullable(),
+  videoDurationSeconds: z.coerce.number().int().min(1).max(600).optional().nullable(),
   readingTime: z.coerce.number().int().min(1).max(60).default(4),
   status: z
     .enum([
@@ -175,7 +189,14 @@ const planPayloadSchema = z.object({
   audience: z.enum(["JOB_SEEKER", "EMPLOYER"]),
   description: z.string().trim().min(5).max(1000),
   price: z.coerce.number().min(0).optional(),
-  durationMonths: z.coerce.number().int().min(1).max(36).default(1),
+  durationMonths: z.coerce
+    .number()
+    .int()
+    .refine(
+      (v) => v === 1 || v === 2 || v === 3,
+      "Membership duration must be 1, 2, or 3 months"
+    )
+    .default(1),
   monthlyPrice: z.coerce.number().min(0).optional(),
   yearlyPrice: z.coerce.number().min(0).optional(),
   currency: z.string().trim().length(3).default("INR"),
@@ -1799,6 +1820,11 @@ export const adminService = {
         author: payload.author,
         authorDesignation: payload.authorDesignation || "Editorial Board",
         coverImage: payload.coverImage || null,
+        mediaType: payload.mediaType,
+        mediaItems: payload.mediaItems ?? Prisma.JsonNull,
+        videoUrl: payload.videoUrl || null,
+        videoThumbnailUrl: payload.videoThumbnailUrl || null,
+        videoDurationSeconds: payload.videoDurationSeconds ?? null,
         readingTime: payload.readingTime,
         status: payload.status as PublishStatus,
         isFeatured: payload.isFeatured,
@@ -1848,6 +1874,21 @@ export const adminService = {
           : {}),
         ...(payload.coverImage !== undefined
           ? { coverImage: payload.coverImage || null }
+          : {}),
+        ...(payload.mediaType !== undefined
+          ? { mediaType: payload.mediaType }
+          : {}),
+        ...(payload.mediaItems !== undefined
+          ? { mediaItems: payload.mediaItems ?? Prisma.JsonNull }
+          : {}),
+        ...(payload.videoUrl !== undefined
+          ? { videoUrl: payload.videoUrl || null }
+          : {}),
+        ...(payload.videoThumbnailUrl !== undefined
+          ? { videoThumbnailUrl: payload.videoThumbnailUrl || null }
+          : {}),
+        ...(payload.videoDurationSeconds !== undefined
+          ? { videoDurationSeconds: payload.videoDurationSeconds ?? null }
           : {}),
         ...(payload.readingTime !== undefined
           ? { readingTime: payload.readingTime }

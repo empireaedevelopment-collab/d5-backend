@@ -39,10 +39,11 @@ export const createMemberNewsSubmission = async (
 ) => {
   try {
     const user = getAuthUser(req);
+    const files = (req.files ?? {}) as Record<string, Express.Multer.File[]>;
     const data = await memberNewsService.createSubmission(
       user.id,
       req.body,
-      req.file
+      files
     );
     sendSuccess(res, "News article saved", data, 201);
   } catch (error) {
@@ -58,11 +59,12 @@ export const updateMemberNewsSubmission = async (
   try {
     const user = getAuthUser(req);
     const id = getParamId(req, "id", "Article ID");
+    const files = (req.files ?? {}) as Record<string, Express.Multer.File[]>;
     const data = await memberNewsService.updateSubmission(
       user.id,
       id,
       req.body,
-      req.file
+      files
     );
     sendSuccess(res, "News article updated", data);
   } catch (error) {

@@ -46,6 +46,13 @@ export const registerSchema = z
       .enum(["monthly", "yearly"])
       .optional(),
 
+    referralCode: z
+      .string()
+      .trim()
+      .max(32)
+      .optional()
+      .or(z.literal("")),
+
     acceptTerms: z.boolean().refine(
       (value) => value === true,
       "You must accept the terms and conditions."

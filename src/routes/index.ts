@@ -12,6 +12,7 @@ import {
 import notificationRoutes from "./notification.routes";
 import billingRoutes from "./billing.routes";
 import supportRoutes from "./support.routes";
+import referralRoutes from "./referral.routes";
 
 import profileRoutes from "./profile.routes";
 import jobSeekerJobRoutes from "./jobSeekerJob.routes";
@@ -65,6 +66,7 @@ router.use("/news", noStorePrivateResponses, memberNewsRoutes);
 router.use("/notifications", noStorePrivateResponses, notificationRoutes);
 router.use("/billing", noStorePrivateResponses, billingRoutes);
 router.use("/support", noStorePrivateResponses, supportRoutes);
+router.use("/referrals", noStorePrivateResponses, referralRoutes);
 router.use("/reviews", noStorePrivateResponses, reviewRoutes);
 
 // JOB SEEKER

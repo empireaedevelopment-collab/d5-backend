@@ -28,6 +28,7 @@ import {
 
 import { env } from "../config/env";
 import { AppError } from "../utils/AppError";
+import { referralService } from "./referral.service";
 
 import type {
   AuthUser,
@@ -171,6 +172,17 @@ export const authService = {
         await tx.session.create({
           data: session.sessionData,
         });
+
+        await referralService.ensureUserReferralCode(tx, user.id);
+        if (data.referralCode?.trim()) {
+          await referralService.recordReferralOnRegistration(tx, {
+            referralCode: data.referralCode,
+            referredUserId: user.id,
+            referredRole: data.role,
+            referredEmail: user.email,
+            referredPhone: user.phone,
+          });
+        }
 
         return {
           user: formatAuthUser(user),

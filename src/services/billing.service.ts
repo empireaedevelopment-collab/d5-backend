@@ -5,6 +5,7 @@ import { prisma } from "../config/database";
 import { env } from "../config/env";
 import { AppError } from "../utils/AppError";
 import { createNotification } from "./notification.service";
+import { referralService } from "./referral.service";
 import {
   entitlementService,
   findEligibleActiveSubscription,
@@ -13,7 +14,7 @@ import {
 
 const checkoutSchema = z.object({
   planId: z.string().min(1, "Plan ID is required"),
-  billingCycle: z.enum(["monthly", "yearly", "plan_default"]).optional(),
+  billingCycle: z.enum(["monthly", "plan_default"]).optional(),
   mode: z.enum(["NEW", "RENEW"]).default("NEW"),
   idempotencyKey: z.string().trim().min(8).max(128).optional(),
 });
@@ -149,6 +150,7 @@ export const billingService = {
     const plans = await prisma.membershipPlan.findMany({
       where: {
         isActive: true,
+        durationMonths: { in: [1, 2, 3] },
         ...(audience ? { audience } : {}),
       },
       orderBy: [{ audience: "asc" }, { durationMonths: "asc" }, { price: "asc" }],
@@ -337,6 +339,13 @@ export const billingService = {
           throw new AppError("Membership plan not found or inactive", 404);
         }
 
+        if (![1, 2, 3].includes(plan.durationMonths)) {
+          throw new AppError(
+            "Annual or legacy membership durations are no longer available for new purchases. Please select a 1, 2, or 3-month plan.",
+            400
+          );
+        }
+
         if (plan.audience !== user.role) {
           throw new AppError(
             "This membership plan is not available for your account role",
@@ -506,6 +515,15 @@ export const billingService = {
               : "/job-seeker/membership",
           entityType: "Subscription",
           entityId: subscription.id,
+        });
+
+        await referralService.handleQualifyingPurchase(tx, {
+          userId: input.userId,
+          userRole: user.role,
+          subscriptionId: subscription.id,
+          paymentId: payment.id,
+          planCode: plan.code,
+          isTestPayment: input.isTestPayment,
         });
 
         return {

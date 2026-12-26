@@ -11,7 +11,7 @@ import {
 } from "../controllers/memberNews.controller";
 import { authenticate } from "../middleware/auth.middleware";
 import { csrfProtection } from "../middleware/csrf.middleware";
-import { uploadNewsCoverImage } from "../middleware/upload.middleware";
+import { uploadNewsSubmissionMedia } from "../middleware/upload.middleware";
 
 const router = Router();
 
@@ -24,8 +24,8 @@ router.post("/:id/bookmark", bookmarkNewsArticle);
 router.delete("/:id/bookmark", removeNewsBookmark);
 
 router.get("/submissions", listMyNewsSubmissions);
-router.post("/submissions", uploadNewsCoverImage, createMemberNewsSubmission);
-router.patch("/submissions/:id", uploadNewsCoverImage, updateMemberNewsSubmission);
+router.post("/submissions", uploadNewsSubmissionMedia, createMemberNewsSubmission);
+router.patch("/submissions/:id", uploadNewsSubmissionMedia, updateMemberNewsSubmission);
 router.post("/submissions/:id/submit", submitMemberNewsForApproval);
 
 export default router;

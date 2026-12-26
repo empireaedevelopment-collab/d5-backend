@@ -3,7 +3,11 @@ import { z } from "zod";
 import { prisma } from "../config/database";
 import { Prisma } from "../generated/prisma/client";
 import { AppError } from "../utils/AppError";
-import { optimizeAndUploadImage } from "../utils/cloudinaryUpload";
+import {
+  optimizeAndUploadImage,
+  uploadNewsVideo,
+  NEWS_CAROUSEL_MAX_IMAGES,
+} from "../utils/cloudinaryUpload";
 import { entitlementService } from "./entitlement.service";
 import { createNotification } from "./notification.service";
 
@@ -15,17 +19,175 @@ export const MEMBER_NEWS_CATEGORIES = [
   "General Healthcare News",
 ] as const;
 
+const newsMediaItemSchema = z.object({
+  url: z.string().trim().min(1).max(1000),
+  caption: z.string().trim().max(300).optional().nullable(),
+  order: z.number().int().min(0).optional(),
+});
+
+export type NewsMediaType = "IMAGE" | "CAROUSEL" | "VIDEO";
+
 const createSubmissionSchema = z.object({
   title: z.string().trim().min(5, "Title must be at least 5 characters").max(255),
   category: z.string().trim().min(2, "Category is required").max(100),
   summary: z.string().trim().min(10, "Summary must be at least 10 characters").max(1000),
   content: z.string().trim().min(25, "Article content must be at least 25 characters").max(20000),
   coverImage: z.string().trim().max(1000).optional().nullable(),
+  mediaType: z.enum(["IMAGE", "CAROUSEL", "VIDEO"]).default("IMAGE"),
+  mediaItems: z
+    .union([z.string(), z.array(newsMediaItemSchema)])
+    .optional()
+    .nullable(),
+  videoUrl: z.string().trim().max(1000).optional().nullable(),
+  videoThumbnailUrl: z.string().trim().max(1000).optional().nullable(),
+  videoDurationSeconds: z.coerce.number().int().min(1).max(600).optional().nullable(),
   submitNow: z
     .union([z.boolean(), z.enum(["true", "false"])])
     .optional()
     .transform((v) => v === true || v === "true"),
 });
+
+export type NewsSubmissionFiles = {
+  coverImage?: Express.Multer.File[];
+  carouselImages?: Express.Multer.File[];
+  video?: Express.Multer.File[];
+  videoThumbnail?: Express.Multer.File[];
+};
+
+function parseMediaItemsInput(
+  raw: string | Array<z.infer<typeof newsMediaItemSchema>> | null | undefined
+): Array<{ url: string; caption?: string | null; order: number }> {
+  if (!raw) return [];
+  let parsed: unknown = raw;
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      throw new AppError("Invalid mediaItems JSON format", 400);
+    }
+  }
+  const validated = z.array(newsMediaItemSchema).parse(parsed);
+  return validated.map((item, idx) => ({
+    url: item.url,
+    caption: item.caption ?? null,
+    order: item.order ?? idx,
+  }));
+}
+
+async function resolveNewsMedia(
+  userId: string,
+  mediaType: NewsMediaType,
+  payload: {
+    coverImage?: string | null;
+    mediaItems?: string | Array<z.infer<typeof newsMediaItemSchema>> | null;
+    videoUrl?: string | null;
+    videoThumbnailUrl?: string | null;
+    videoDurationSeconds?: number | null;
+  },
+  files?: NewsSubmissionFiles
+) {
+  let coverImage = payload.coverImage || null;
+  if (files?.coverImage?.[0]?.buffer?.length) {
+    coverImage = await optimizeAndUploadImage({
+      buffer: files.coverImage[0].buffer,
+      publicId: `d5-connect/news-covers/${userId}/${randomUUID()}`,
+      width: 1400,
+      height: 800,
+    });
+  }
+
+  let mediaItems = parseMediaItemsInput(payload.mediaItems);
+  if (files?.carouselImages?.length) {
+    if (mediaItems.length + files.carouselImages.length > NEWS_CAROUSEL_MAX_IMAGES) {
+      throw new AppError(
+        `Maximum ${NEWS_CAROUSEL_MAX_IMAGES} carousel images are allowed`,
+        400
+      );
+    }
+    const uploadedUrls = await Promise.all(
+      files.carouselImages.map((img) =>
+        optimizeAndUploadImage({
+          buffer: img.buffer,
+          publicId: `d5-connect/news-carousel/${userId}/${randomUUID()}`,
+          width: 1400,
+          height: 800,
+        })
+      )
+    );
+    const startIdx = mediaItems.length;
+    for (let i = 0; i < uploadedUrls.length; i += 1) {
+      mediaItems.push({
+        url: uploadedUrls[i],
+        caption: null,
+        order: startIdx + i,
+      });
+    }
+  }
+
+  mediaItems = mediaItems
+    .sort((a, b) => a.order - b.order)
+    .map((item, idx) => ({ ...item, order: idx }));
+
+  let videoUrl = payload.videoUrl || null;
+  let videoThumbnailUrl = payload.videoThumbnailUrl || null;
+  let videoDurationSeconds = payload.videoDurationSeconds ?? null;
+
+  if (files?.video?.[0]?.buffer?.length) {
+    const uploadedVideo = await uploadNewsVideo({
+      buffer: files.video[0].buffer,
+      publicId: `d5-connect/news-videos/${userId}/${randomUUID()}`,
+    });
+    videoUrl = uploadedVideo.videoUrl;
+    if (!videoThumbnailUrl) {
+      videoThumbnailUrl = uploadedVideo.thumbnailUrl;
+    }
+    if (uploadedVideo.durationSeconds !== null) {
+      videoDurationSeconds = uploadedVideo.durationSeconds;
+    }
+  }
+
+  if (files?.videoThumbnail?.[0]?.buffer?.length) {
+    videoThumbnailUrl = await optimizeAndUploadImage({
+      buffer: files.videoThumbnail[0].buffer,
+      publicId: `d5-connect/news-video-thumbs/${userId}/${randomUUID()}`,
+      width: 1200,
+      height: 675,
+    });
+  }
+
+  if (mediaType === "CAROUSEL") {
+    if (mediaItems.length < 2) {
+      throw new AppError(
+        "Carousel posts require at least 2 images",
+        400
+      );
+    }
+    if (!coverImage) {
+      coverImage = mediaItems[0]?.url ?? null;
+    }
+  } else if (mediaType === "VIDEO") {
+    if (!videoUrl) {
+      throw new AppError(
+        "Please upload a video or provide a video URL for video posts",
+        400
+      );
+    }
+    if (!coverImage && videoThumbnailUrl) {
+      coverImage = videoThumbnailUrl;
+    }
+  }
+
+  return {
+    mediaType,
+    coverImage,
+    mediaItems: mediaItems.length ? mediaItems : null,
+    videoUrl: mediaType === "VIDEO" ? videoUrl : null,
+    videoThumbnailUrl: mediaType === "VIDEO" ? videoThumbnailUrl : null,
+    videoDurationSeconds: mediaType === "VIDEO" ? videoDurationSeconds : null,
+  };
+}
 
 const updateSubmissionSchema = createSubmissionSchema.partial();
 
@@ -114,21 +276,13 @@ export const memberNewsService = {
   async createSubmission(
     userId: string,
     body: unknown,
-    file?: Express.Multer.File
+    files?: NewsSubmissionFiles
   ) {
     await entitlementService.assertCapability(prisma, userId, "newsPostAccess");
     const author = await getAuthorIdentity(userId);
     const payload = createSubmissionSchema.parse(body);
 
-    let coverImage = payload.coverImage || null;
-    if (file?.buffer?.length) {
-      coverImage = await optimizeAndUploadImage({
-        buffer: file.buffer,
-        publicId: `d5-connect/news-covers/${userId}/${randomUUID()}`,
-        width: 1400,
-        height: 800,
-      });
-    }
+    const media = await resolveNewsMedia(userId, payload.mediaType, payload, files);
 
     const status = payload.submitNow ? "PENDING_APPROVAL" : "DRAFT";
     const now = new Date();
@@ -145,7 +299,12 @@ export const memberNewsService = {
           excerpt: payload.summary,
           content: payload.content,
           category: payload.category,
-          coverImage,
+          coverImage: media.coverImage,
+          mediaType: media.mediaType,
+          mediaItems: media.mediaItems ?? Prisma.JsonNull,
+          videoUrl: media.videoUrl,
+          videoThumbnailUrl: media.videoThumbnailUrl,
+          videoDurationSeconds: media.videoDurationSeconds,
           readingTime: estimateReadingTime(payload.content),
           status,
           submittedAt: payload.submitNow ? now : null,
@@ -171,7 +330,7 @@ export const memberNewsService = {
     userId: string,
     articleId: string,
     body: unknown,
-    file?: Express.Multer.File
+    files?: NewsSubmissionFiles
   ) {
     await entitlementService.assertCapability(prisma, userId, "newsPostAccess");
     const author = await getAuthorIdentity(userId);
@@ -190,15 +349,53 @@ export const memberNewsService = {
       );
     }
 
-    let coverImage: string | null | undefined = payload.coverImage;
-    if (file?.buffer?.length) {
-      coverImage = await optimizeAndUploadImage({
-        buffer: file.buffer,
-        publicId: `d5-connect/news-covers/${userId}/${randomUUID()}`,
-        width: 1400,
-        height: 800,
-      });
-    }
+    const targetMediaType = (payload.mediaType ??
+      existing.mediaType ??
+      "IMAGE") as NewsMediaType;
+    const hasMediaChanges =
+      payload.mediaType !== undefined ||
+      payload.coverImage !== undefined ||
+      payload.mediaItems !== undefined ||
+      payload.videoUrl !== undefined ||
+      payload.videoThumbnailUrl !== undefined ||
+      Boolean(files?.coverImage?.length) ||
+      Boolean(files?.carouselImages?.length) ||
+      Boolean(files?.video?.length) ||
+      Boolean(files?.videoThumbnail?.length);
+
+    const resolvedMedia = hasMediaChanges
+      ? await resolveNewsMedia(
+          userId,
+          targetMediaType,
+          {
+            coverImage:
+              payload.coverImage !== undefined
+                ? payload.coverImage
+                : existing.coverImage,
+            mediaItems:
+              payload.mediaItems !== undefined
+                ? payload.mediaItems
+                : (existing.mediaItems as Array<{
+                    url: string;
+                    caption?: string | null;
+                    order?: number;
+                  }> | null),
+            videoUrl:
+              payload.videoUrl !== undefined
+                ? payload.videoUrl
+                : existing.videoUrl,
+            videoThumbnailUrl:
+              payload.videoThumbnailUrl !== undefined
+                ? payload.videoThumbnailUrl
+                : existing.videoThumbnailUrl,
+            videoDurationSeconds:
+              payload.videoDurationSeconds !== undefined
+                ? payload.videoDurationSeconds
+                : existing.videoDurationSeconds,
+          },
+          files
+        )
+      : null;
 
     const now = new Date();
     const nextStatus = payload.submitNow ? "PENDING_APPROVAL" : existing.status;
@@ -216,7 +413,16 @@ export const memberNewsService = {
                 readingTime: estimateReadingTime(payload.content),
               }
             : {}),
-          ...(coverImage !== undefined ? { coverImage } : {}),
+          ...(resolvedMedia
+            ? {
+                mediaType: resolvedMedia.mediaType,
+                coverImage: resolvedMedia.coverImage,
+                mediaItems: resolvedMedia.mediaItems ?? Prisma.JsonNull,
+                videoUrl: resolvedMedia.videoUrl,
+                videoThumbnailUrl: resolvedMedia.videoThumbnailUrl,
+                videoDurationSeconds: resolvedMedia.videoDurationSeconds,
+              }
+            : {}),
           status: nextStatus,
           ...(payload.submitNow
             ? {
@@ -305,6 +511,11 @@ export const memberNewsService = {
           author: b.article.author,
           authorDesignation: b.article.authorDesignation ?? undefined,
           coverImage: b.article.coverImage ?? undefined,
+          mediaType: b.article.mediaType,
+          mediaItems: b.article.mediaItems ?? undefined,
+          videoUrl: b.article.videoUrl ?? undefined,
+          videoThumbnailUrl: b.article.videoThumbnailUrl ?? undefined,
+          videoDurationSeconds: b.article.videoDurationSeconds ?? undefined,
           readingTime: b.article.readingTime,
           isFeatured: b.article.isFeatured,
           isPinned: b.article.isPinned,
