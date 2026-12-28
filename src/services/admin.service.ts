@@ -275,6 +275,10 @@ export const adminService = {
       activeSubscriptions,
       expiringSubscriptions,
       upcomingEvents,
+      pendingNewsApprovals,
+      pendingEventApprovals,
+      pendingReferralRewards,
+      publishedNewsCount,
       confirmedRevenueAgg,
       monthlyRevenueAgg,
       sixMonthPayments,
@@ -314,6 +318,18 @@ export const adminService = {
       }),
       prisma.event.count({
         where: { status: "PUBLISHED", startDate: { gte: now } },
+      }),
+      prisma.newsArticle.count({
+        where: { status: "PENDING_APPROVAL" },
+      }),
+      prisma.event.count({
+        where: { status: "PENDING_APPROVAL" },
+      }),
+      prisma.referralReward.count({
+        where: { status: "PENDING" },
+      }),
+      prisma.newsArticle.count({
+        where: { status: "PUBLISHED" },
       }),
       prisma.payment.aggregate({
         where: realPaymentWhere,
@@ -396,6 +412,10 @@ export const adminService = {
         activeSubscriptions,
         expiringSubscriptions,
         upcomingEvents,
+        pendingNewsApprovals,
+        pendingEventApprovals,
+        pendingReferralRewards,
+        publishedNewsCount,
         confirmedRevenue: Number(confirmedRevenueAgg._sum.amount ?? 0),
         monthlyConfirmedRevenue: Number(monthlyRevenueAgg._sum.amount ?? 0),
       },
