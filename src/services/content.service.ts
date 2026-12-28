@@ -684,8 +684,7 @@ export const contentService = {
       where: {
         id: profileId,
         visibleToEmployers: true,
-        verificationStatus: "VERIFIED",
-        user: activeSubscriptionFilter("portfolioAccessSnapshot"),
+        user: { status: "ACTIVE", role: "JOB_SEEKER" },
       },
       include: {
         user: {
@@ -697,11 +696,13 @@ export const contentService = {
                 revokedAt: null,
                 startsAt: { lte: now },
                 endsAt: { gt: now },
-                featuredProfileAccessSnapshot: true,
                 ...(env.NODE_ENV === "production" ? { isTestSubscription: false } : {}),
               },
-              take: 1,
-              select: { id: true },
+              select: {
+                id: true,
+                featuredProfileAccessSnapshot: true,
+                portfolioAccessSnapshot: true,
+              },
             },
           },
         },
@@ -743,7 +744,7 @@ export const contentService = {
       ratingDistribution: reviewData.distribution,
       connectionCount,
       isVerified: p.verificationStatus === "VERIFIED",
-      isFeatured: p.user.subscriptions.length > 0,
+      isFeatured: p.user.subscriptions.some((s) => s.featuredProfileAccessSnapshot),
       availability: p.openToWork ? "OPEN_TO_WORK" : "NOT_AVAILABLE",
       skills: p.skills.map((s) => s.name),
       profileImage: p.profileImage ?? undefined,
@@ -779,13 +780,15 @@ export const contentService = {
         specializations: p.specialty ? [p.specialty] : [],
         preferredLocations: p.preferredLocation ? [p.preferredLocation] : [],
         preferredJobTypes: p.preferredJobType ? [p.preferredJobType] : [],
-        portfolio: p.portfolioItems.map((item) => ({
-          id: item.id,
-          title: item.title,
-          category: item.category ?? undefined,
-          description: item.description,
-          url: item.url ?? undefined,
-        })),
+        portfolio: p.user.subscriptions.some((s) => s.portfolioAccessSnapshot)
+          ? p.portfolioItems.map((item) => ({
+              id: item.id,
+              title: item.title,
+              category: item.category ?? undefined,
+              description: item.description,
+              url: item.url ?? undefined,
+            }))
+          : [],
         reviews: reviewData.reviews,
       },
     };
