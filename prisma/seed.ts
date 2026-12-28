@@ -702,6 +702,31 @@ async function seedSampleJobSeekers() {
         verificationStatus: "VERIFIED" as const,
       },
     },
+    {
+      fullName: "Meera Krishnan",
+      email: "meera.pharma-demo@d5connect.com",
+      phone: "+91 97450 88991",
+      isVerified: false,
+      profile: {
+        designation: "Clinical Pharmacist",
+        specialty: "Pharmacy",
+        professionalSummary:
+          "Pharm.D graduate with 3 years of hospital pharmacy experience in clinical drug monitoring, ICU prescription audits, and patient counseling.",
+        experienceYears: 3,
+        city: "Thiruvananthapuram",
+        state: "Kerala",
+        country: "India",
+        preferredLocation: "Thiruvananthapuram, Kochi",
+        preferredJobType: "FULL_TIME",
+        expectedSalary: 35000,
+        availability: "Immediate",
+        willingToRelocate: true,
+        openToWork: true,
+        visibleToEmployers: true,
+        showContactDetails: true,
+        verificationStatus: "PENDING" as const,
+      },
+    },
   ];
 
   for (const item of sampleJobSeekers) {
