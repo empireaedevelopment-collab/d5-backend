@@ -198,6 +198,7 @@ export const contentService = {
       courses,
       news,
       specialties,
+      specialtyJobGroups,
       sections,
     ] = await Promise.all([
       jobSeekerJobService.getJobs({ page: 1, limit: 6, sort: "LATEST" }),
@@ -246,41 +247,77 @@ export const contentService = {
         where: { kind: "SPECIALTY", isActive: true },
         orderBy: { sortOrder: "asc" },
       }),
+      prisma.job.groupBy({
+        by: ["specialty"],
+        where: {
+          status: "PUBLISHED",
+          vacancies: { gt: 0 },
+          OR: [
+            { applicationDeadline: null },
+            { applicationDeadline: { gt: now } },
+          ],
+        },
+        _count: { _all: true },
+      }),
       prisma.contentSection.findMany({
         where: { isActive: true },
       }),
     ]);
 
+    const ratingMap = await reviewService.getAggregatesForProfiles(
+      professionals.map((p) => p.id)
+    );
+
+    const specialtyCountMap = new Map<string, number>();
+    for (const grp of specialtyJobGroups) {
+      if (grp.specialty) {
+        specialtyCountMap.set(
+          grp.specialty.trim().toLowerCase(),
+          (specialtyCountMap.get(grp.specialty.trim().toLowerCase()) || 0) +
+            grp._count._all
+        );
+      }
+    }
+
+    const sortedFeaturedJobs = [...jobsResult.jobs].sort(
+      (a, b) => Number(Boolean(b.isFeatured)) - Number(Boolean(a.isFeatured))
+    );
+
     return {
-      featuredJobs: jobsResult.jobs,
+      featuredJobs: sortedFeaturedJobs,
       trustedEmployers: employers.map((emp, idx) => ({
         id: emp.id,
         name: emp.organizationName,
         initials: getInitials(emp.organizationName),
         logo: emp.logo ?? undefined,
+        coverImage: emp.coverImage ?? undefined,
         location: [emp.city, emp.state].filter(Boolean).join(", ") || emp.country,
         organizationType: emp.organizationType,
         openJobs: emp._count.jobs,
         isVerified: emp.verificationStatus === "VERIFIED",
         brandColor: brandPalette[idx % brandPalette.length],
       })),
-      featuredProfessionals: professionals.map((p, idx) => ({
-        id: p.id,
-        fullName: p.user.fullName,
-        initials: getInitials(p.user.fullName),
-        designation: p.designation ?? "Healthcare Professional",
-        specialty: p.specialty ?? "Healthcare",
-        qualification: p.education.map((e) => e.degree).join(", ") || "",
-        experienceYears: p.experienceYears,
-        location: [p.city, p.state].filter(Boolean).join(", ") || p.country,
-        rating: 0,
-        reviewCount: 0,
-        isVerified: p.verificationStatus === "VERIFIED",
-        availability: p.openToWork ? "OPEN_TO_WORK" : "NOT_AVAILABLE",
-        skills: p.skills.map((s) => s.name),
-        profileImage: p.profileImage ?? undefined,
-        avatarColor: brandPalette[idx % brandPalette.length],
-      })),
+      featuredProfessionals: professionals.map((p, idx) => {
+        const agg = ratingMap.get(p.id);
+        return {
+          id: p.id,
+          fullName: p.user.fullName,
+          initials: getInitials(p.user.fullName),
+          designation: p.designation ?? "Healthcare Professional",
+          specialty: p.specialty ?? "Healthcare",
+          qualification: p.education.map((e) => e.degree).join(", ") || "",
+          experienceYears: p.experienceYears,
+          location: [p.city, p.state].filter(Boolean).join(", ") || p.country,
+          rating: agg?.averageRating ?? 0,
+          reviewCount: agg?.reviewCount ?? 0,
+          isVerified: p.verificationStatus === "VERIFIED",
+          isFeatured: true,
+          availability: p.openToWork ? "OPEN_TO_WORK" : "NOT_AVAILABLE",
+          skills: p.skills.map((s) => s.name),
+          profileImage: p.profileImage ?? undefined,
+          avatarColor: brandPalette[idx % brandPalette.length],
+        };
+      }),
       upcomingEvents: events.map(formatEvent),
       featuredCourses: courses.map((c) => ({
         id: c.id,
@@ -316,7 +353,11 @@ export const contentService = {
         isPinned: n.isPinned,
         viewCount: n.viewCount,
       })),
-      specialties,
+      specialties: specialties.map((s) => ({
+        ...s,
+        jobCount: specialtyCountMap.get(s.name.trim().toLowerCase()) ?? 0,
+      })),
+      specialtyJobCounts: Object.fromEntries(specialtyCountMap),
       contentSections: sections,
     };
   },
@@ -389,6 +430,7 @@ export const contentService = {
         name: emp.organizationName,
         initials: getInitials(emp.organizationName),
         logo: emp.logo ?? undefined,
+        coverImage: emp.coverImage ?? undefined,
         location: [emp.city, emp.state].filter(Boolean).join(", ") || emp.country,
         organizationType: emp.organizationType,
         openJobs: emp._count.jobs,
