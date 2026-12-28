@@ -3,6 +3,7 @@ import {
   listBillingPlans,
   getMySubscription,
   listMyPayments,
+  activateFreePlan,
   testCheckout,
 } from "../controllers/billing.controller";
 import { authenticate } from "../middleware/auth.middleware";
@@ -18,6 +19,7 @@ router.use(csrfProtection);
 router.get("/plans", listBillingPlans);
 router.get("/subscription", getMySubscription);
 router.get("/payments", listMyPayments);
+router.post("/activate-free", activateFreePlan);
 router.post("/checkout", testCheckout);
 
 export default router;

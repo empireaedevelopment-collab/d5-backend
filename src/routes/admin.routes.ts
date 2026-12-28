@@ -46,6 +46,7 @@ import {
   updateAdminPlan,
   listAdminSubscriptions,
   updateAdminSubscriptionStatus,
+  revokeTestingSubscriptions,
   listAdminPayments,
   listAdminTickets,
   replyAdminTicket,
@@ -139,6 +140,7 @@ router.get("/plans", listAdminPlans);
 router.post("/plans", createAdminPlan);
 router.patch("/plans/:id", updateAdminPlan);
 router.get("/subscriptions", listAdminSubscriptions);
+router.post("/subscriptions/revoke-testing", revokeTestingSubscriptions);
 router.patch("/subscriptions/:id/status", updateAdminSubscriptionStatus);
 router.get("/payments", listAdminPayments);
 

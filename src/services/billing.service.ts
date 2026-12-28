@@ -549,6 +549,198 @@ export const billingService = {
     }
   },
 
+  async activateFreeTestingPlan(userId: string, body: unknown) {
+    const { planId } = z
+      .object({
+        planId: z.string().trim().min(1, "Plan ID is required"),
+      })
+      .parse(body);
+
+    const now = new Date();
+
+    return prisma.$transaction(async (tx) => {
+      await syncAndLockUserSubscriptions(tx, userId, now);
+
+      const [programSetting, allowlistSetting, user] = await Promise.all([
+        tx.platformSetting.findUnique({
+          where: { key: "free_testing_program_enabled" },
+          select: { value: true },
+        }),
+        tx.platformSetting.findUnique({
+          where: { key: "free_testing_allowed_emails" },
+          select: { value: true },
+        }),
+        tx.user.findUnique({
+          where: { id: userId },
+          select: { id: true, email: true, role: true, status: true },
+        }),
+      ]);
+
+      if (programSetting?.value?.trim().toLowerCase() === "false") {
+        throw new AppError(
+          "The Free Testing Membership program is currently disabled by Admin.",
+          403
+        );
+      }
+
+      if (
+        !user ||
+        user.status !== "ACTIVE" ||
+        (user.role !== "JOB_SEEKER" && user.role !== "EMPLOYER")
+      ) {
+        throw new AppError(
+          "Your account is not authorized to activate a Free Testing Membership.",
+          403
+        );
+      }
+
+      const rawAllowlist = allowlistSetting?.value?.trim();
+      if (rawAllowlist) {
+        const allowedSet = new Set(
+          rawAllowlist
+            .split(",")
+            .map((e) => e.trim().toLowerCase())
+            .filter(Boolean)
+        );
+        if (
+          allowedSet.size > 0 &&
+          !allowedSet.has((user.email ?? "").toLowerCase())
+        ) {
+          throw new AppError(
+            "Your account is not on the authorized testing allowlist.",
+            403
+          );
+        }
+      }
+
+      const plan = await tx.membershipPlan.findFirst({
+        where: {
+          OR: [{ id: planId }, { code: planId }],
+          isActive: true,
+        },
+      });
+
+      if (!plan) {
+        throw new AppError("Membership plan not found or inactive.", 404);
+      }
+
+      if (![1, 2, 3].includes(plan.durationMonths)) {
+        throw new AppError(
+          "Only 1, 2, or 3-month membership durations are available.",
+          400
+        );
+      }
+
+      if (plan.audience !== user.role) {
+        throw new AppError(
+          "This membership plan is not available for your account role.",
+          403
+        );
+      }
+
+      if (Number(plan.price) !== 0) {
+        throw new AppError(
+          "Only approved ₹0 testing plans can be activated without payment.",
+          400
+        );
+      }
+
+      const existingSub = await tx.subscription.findFirst({
+        where: {
+          userId,
+          status: { in: ["ACTIVE", "SCHEDULED"] },
+          revokedAt: null,
+          endsAt: { gt: now },
+        },
+      });
+
+      if (existingSub) {
+        throw new AppError(
+          "You already have an active or scheduled subscription.",
+          409
+        );
+      }
+
+      const endsAt = addMonthsSafe(now, plan.durationMonths);
+
+      const subscription = await tx.subscription.create({
+        data: {
+          userId,
+          planId: plan.id,
+          billingCycle: "FREE_TESTING",
+          pricePaid: 0,
+          currency: plan.currency,
+          status: "ACTIVE",
+          startsAt: now,
+          endsAt,
+          isTestSubscription: true,
+          planNameSnapshot: plan.name,
+          planCodeSnapshot: plan.code,
+          durationMonthsSnapshot: plan.durationMonths,
+          priceSnapshot: 0,
+          applicationLimitSnapshot: plan.applicationLimit,
+          isUnlimitedApplicationsSnapshot: plan.isUnlimitedApplications,
+          jobPostLimitSnapshot: plan.jobPostLimit ?? 0,
+          isUnlimitedJobPostsSnapshot: plan.isUnlimitedJobPosts,
+          talentSearchAccessSnapshot: plan.talentSearchAccess,
+          talentSearchLimitSnapshot: plan.talentSearchLimit,
+          viewApplicantsAccessSnapshot: plan.viewApplicantsAccess,
+          chatAccessSnapshot: plan.chatAccess,
+          newsPostAccessSnapshot: plan.newsPostAccess,
+          portfolioAccessSnapshot: plan.portfolioAccess,
+          featuredProfileAccessSnapshot: plan.featuredProfileAccess,
+          featuredJobAccessSnapshot: plan.featuredJobAccess,
+        },
+        include: {
+          plan: {
+            select: {
+              id: true,
+              code: true,
+              name: true,
+              audience: true,
+              price: true,
+              durationMonths: true,
+              monthlyPrice: true,
+              yearlyPrice: true,
+              currency: true,
+            },
+          },
+        },
+      });
+
+      await createNotification(tx, {
+        userId,
+        type: "MEMBERSHIP_UPDATE",
+        title: "Free Testing Membership Activated",
+        message: `Your ${plan.name} (${plan.durationMonths} month${plan.durationMonths === 1 ? "" : "s"}) testing membership is now active until ${endsAt.toLocaleDateString("en-IN")}.`,
+        link:
+          user.role === "EMPLOYER"
+            ? "/employer/membership"
+            : "/job-seeker/membership",
+        entityType: "Subscription",
+        entityId: subscription.id,
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorUserId: userId,
+          action: "FREE_TESTING_PLAN_ACTIVATED",
+          entityType: "Subscription",
+          entityId: subscription.id,
+          metadata: {
+            planId: plan.id,
+            planCode: plan.code,
+            durationMonths: plan.durationMonths,
+          },
+        },
+      });
+
+      return {
+        subscription: formatSubscriptionDto(subscription),
+      };
+    });
+  },
+
   async testCheckout(userId: string, body: unknown) {
     if (env.NODE_ENV === "production") {
       throw new AppError(

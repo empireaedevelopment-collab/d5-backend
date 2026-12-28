@@ -51,6 +51,20 @@ export const listMyPayments = async (
   }
 };
 
+export const activateFreePlan = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const user = getAuthUser(req);
+    const result = await billingService.activateFreeTestingPlan(user.id, req.body);
+    sendSuccess(res, "Free membership activated successfully", result, 201);
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const testCheckout = async (
   req: Request,
   res: Response,

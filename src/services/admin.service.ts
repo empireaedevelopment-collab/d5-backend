@@ -2300,6 +2300,31 @@ export const adminService = {
     };
   },
 
+  async revokeTestingSubscriptions(adminUserId: string) {
+    const now = new Date();
+    const result = await prisma.subscription.updateMany({
+      where: {
+        billingCycle: "FREE_TESTING",
+        isTestSubscription: true,
+        status: { in: ["ACTIVE", "SCHEDULED"] },
+        revokedAt: null,
+      },
+      data: {
+        status: "REVOKED",
+        revokedAt: now,
+      },
+    });
+
+    await recordAuditLog(prisma, {
+      actorUserId: adminUserId,
+      action: "FREE_TESTING_SUBSCRIPTIONS_REVOKED",
+      entityType: "Subscription",
+      metadata: { revokedCount: result.count },
+    });
+
+    return { revokedCount: result.count };
+  },
+
   async listPayments() {
     const rows = await prisma.payment.findMany({
       orderBy: { createdAt: "desc" },

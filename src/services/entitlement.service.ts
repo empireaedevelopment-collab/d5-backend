@@ -217,14 +217,31 @@ export async function syncAndLockUserSubscriptions(
   }
 }
 
-function isSubscriptionEligibleInCurrentEnv(sub: {
-  isTestSubscription: boolean;
-  payments?: Array<{
-    status: string;
-    isTestPayment: boolean;
-    provider: string;
-  }>;
-}): boolean {
+async function isFreeTestingProgramEnabled(db: DbClient): Promise<boolean> {
+  const setting = await db.platformSetting.findUnique({
+    where: { key: "free_testing_program_enabled" },
+    select: { value: true },
+  });
+  return setting?.value?.trim().toLowerCase() !== "false";
+}
+
+function isSubscriptionEligibleInCurrentEnv(
+  sub: {
+    billingCycle?: string;
+    pricePaid?: Prisma.Decimal | number;
+    isTestSubscription: boolean;
+    payments?: Array<{
+      status: string;
+      isTestPayment: boolean;
+      provider: string;
+    }>;
+  },
+  freeTestingEnabled: boolean
+): boolean {
+  if (sub.billingCycle === "FREE_TESTING" && Number(sub.pricePaid ?? 0) === 0) {
+    return freeTestingEnabled;
+  }
+
   const hasConfirmedPayment =
     !sub.payments ||
     sub.payments.some((p) => p.status === "CONFIRMED");
@@ -258,28 +275,33 @@ export async function findEligibleActiveSubscription(
   userId: string,
   now = new Date()
 ) {
-  const candidates = await db.subscription.findMany({
-    where: {
-      userId,
-      status: { in: ["ACTIVE", "SCHEDULED"] },
-      revokedAt: null,
-      startsAt: { lte: now },
-      endsAt: { gt: now },
-    },
-    orderBy: [{ status: "asc" }, { startsAt: "asc" }],
-    include: {
-      payments: {
-        select: {
-          status: true,
-          isTestPayment: true,
-          provider: true,
+  const [candidates, freeTestingEnabled] = await Promise.all([
+    db.subscription.findMany({
+      where: {
+        userId,
+        status: { in: ["ACTIVE", "SCHEDULED"] },
+        revokedAt: null,
+        startsAt: { lte: now },
+        endsAt: { gt: now },
+      },
+      orderBy: [{ status: "asc" }, { startsAt: "asc" }],
+      include: {
+        payments: {
+          select: {
+            status: true,
+            isTestPayment: true,
+            provider: true,
+          },
         },
       },
-    },
-  });
+    }),
+    isFreeTestingProgramEnabled(db),
+  ]);
 
   const active = candidates.find(
-    (s) => s.status === "ACTIVE" && isSubscriptionEligibleInCurrentEnv(s)
+    (s) =>
+      s.status === "ACTIVE" &&
+      isSubscriptionEligibleInCurrentEnv(s, freeTestingEnabled)
   );
   if (active) return active;
 
@@ -289,7 +311,8 @@ export async function findEligibleActiveSubscription(
     return (
       candidates.find(
         (s) =>
-          s.status === "SCHEDULED" && isSubscriptionEligibleInCurrentEnv(s)
+          s.status === "SCHEDULED" &&
+          isSubscriptionEligibleInCurrentEnv(s, freeTestingEnabled)
       ) ?? null
     );
   }
@@ -517,11 +540,12 @@ export const entitlementService = {
     }
 
     const sub = existing.subscription;
+    const freeTestingEnabled = await isFreeTestingProgramEnabled(tx);
     if (
       sub.revokedAt ||
       sub.status === "REVOKED" ||
       sub.status === "CANCELLED" ||
-      !isSubscriptionEligibleInCurrentEnv(sub)
+      !isSubscriptionEligibleInCurrentEnv(sub, freeTestingEnabled)
     ) {
       throw new AppError(
         "The subscription backing this job reservation is no longer valid.",

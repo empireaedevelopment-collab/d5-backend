@@ -732,6 +732,24 @@ export const updateAdminSubscriptionStatus = async (
   }
 };
 
+export const revokeTestingSubscriptions = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const admin = getAuthUser(req);
+    const data = await adminService.revokeTestingSubscriptions(admin.id);
+    sendSuccess(
+      res,
+      `${data.revokedCount} free testing subscription(s) revoked`,
+      data
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const listAdminPayments = async (
   _req: Request,
   res: Response,
