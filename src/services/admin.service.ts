@@ -1613,6 +1613,30 @@ export const adminService = {
     }));
   },
 
+  async listCourseEnrollments(courseId: string) {
+    const course = await prisma.course.findUnique({
+      where: { id: courseId },
+      select: { id: true },
+    });
+    if (!course) throw new AppError("Course not found", 404);
+
+    return prisma.courseEnrollment.findMany({
+      where: { courseId },
+      orderBy: { enrolledAt: "desc" },
+      include: {
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            phone: true,
+            role: true,
+          },
+        },
+      },
+    });
+  },
+
   async createCourse(adminUserId: string, body: unknown) {
     const payload = coursePayloadSchema.parse(body);
     const created = await prisma.course.create({

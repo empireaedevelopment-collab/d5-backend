@@ -508,6 +508,20 @@ export const listAdminCourses = async (
   }
 };
 
+export const listAdminCourseEnrollments = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const id = getParamId(req, "id", "Course ID");
+    const data = await adminService.listCourseEnrollments(id);
+    sendSuccess(res, "Course enrollments retrieved", data);
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const createAdminCourse = async (
   req: Request,
   res: Response,

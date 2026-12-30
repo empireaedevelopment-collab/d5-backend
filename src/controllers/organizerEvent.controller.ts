@@ -168,3 +168,18 @@ export const submitOrganizerCourse = async (
   }
 };
 
+export const listOrganizerCourseEnrollments = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const user = getAuthUser(req);
+    const id = getParamId(req, "id", "Course ID");
+    const data = await organizerEventService.listMyCourseEnrollments(user.id, id);
+    sendSuccess(res, "Course enrollments retrieved", data);
+  } catch (error) {
+    next(error);
+  }
+};
+

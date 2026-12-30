@@ -531,8 +531,7 @@ export const contentService = {
 
     const conditions: Prisma.JobSeekerProfileWhereInput[] = [
       { visibleToEmployers: true },
-      { verificationStatus: "VERIFIED" },
-      { user: activeSubscriptionFilter("portfolioAccessSnapshot") },
+      { user: { status: "ACTIVE", role: "JOB_SEEKER" } },
     ];
     if (verifiedOnly) conditions.push({ verificationStatus: "VERIFIED" });
     if (specialty) conditions.push({ specialty: { contains: specialty } });

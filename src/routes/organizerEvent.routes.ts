@@ -10,6 +10,7 @@ import {
   createOrganizerCourse,
   updateOrganizerCourse,
   submitOrganizerCourse,
+  listOrganizerCourseEnrollments,
 } from "../controllers/organizerEvent.controller";
 import { authenticate } from "../middleware/auth.middleware";
 import { authorize } from "../middleware/role.middleware";
@@ -37,4 +38,5 @@ organizerCoursesRouter.get("/", listOrganizerCourses);
 organizerCoursesRouter.post("/", uploadEventBannerImage, createOrganizerCourse);
 organizerCoursesRouter.patch("/:id", updateOrganizerCourse);
 organizerCoursesRouter.post("/:id/submit", submitOrganizerCourse);
+organizerCoursesRouter.get("/:id/enrollments", listOrganizerCourseEnrollments);
 

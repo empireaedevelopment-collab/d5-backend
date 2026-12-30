@@ -639,5 +639,30 @@ export const organizerEventService = {
       return { ...updated, price: Number(updated.price) };
     });
   },
+
+  async listMyCourseEnrollments(userId: string, courseId: string) {
+    await getVerifiedOrganizer(userId);
+    const course = await prisma.course.findFirst({
+      where: { id: courseId, organizerUserId: userId },
+      select: { id: true },
+    });
+    if (!course) throw new AppError("Course not found", 404);
+
+    return prisma.courseEnrollment.findMany({
+      where: { courseId },
+      orderBy: { enrolledAt: "desc" },
+      include: {
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            phone: true,
+            role: true,
+          },
+        },
+      },
+    });
+  },
 };
 

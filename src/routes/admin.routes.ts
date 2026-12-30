@@ -31,6 +31,7 @@ import {
   markAdminEventAttendance,
   dispatchAdminEventReminders,
   listAdminCourses,
+  listAdminCourseEnrollments,
   createAdminCourse,
   updateAdminCourse,
   completeAdminCourseEnrollment,
@@ -123,6 +124,7 @@ router.get("/events/:id/registrations", listAdminEventRegistrations);
 router.patch("/events/:id/registrations/:registrationId/attend", markAdminEventAttendance);
 
 router.get("/courses", listAdminCourses);
+router.get("/courses/:id/enrollments", listAdminCourseEnrollments);
 router.post("/courses", createAdminCourse);
 router.patch("/courses/:id", updateAdminCourse);
 router.post("/courses/:id/approve", approveAdminCourse);
