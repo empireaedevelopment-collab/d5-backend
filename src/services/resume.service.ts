@@ -128,16 +128,38 @@ export const resumeService = {
     });
 
     try {
-      const created = await prisma.resume.create({
-        data: {
-          jobSeekerId: profile.id,
-          name,
-          fileName: stored.safeFileName,
-          storagePath: stored.storagePath,
-          mimeType: "application/pdf",
-          fileSize: file.size,
-          isDefault: activeCount === 0,
-        },
+      const created = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`
+          SELECT id FROM job_seeker_profiles WHERE id = ${profile.id} FOR UPDATE
+        `;
+
+        const countRows = await tx.$queryRaw<Array<{ cnt: bigint | number }>>`
+          SELECT COUNT(*) AS cnt
+          FROM resumes
+          WHERE job_seeker_id = ${profile.id}
+            AND is_archived = false
+          FOR UPDATE
+        `;
+        const txActiveCount = Number(countRows[0]?.cnt ?? 0);
+
+        if (txActiveCount >= MAX_RESUMES_PER_USER) {
+          throw new AppError(
+            `Maximum limit of ${MAX_RESUMES_PER_USER} resumes reached`,
+            400
+          );
+        }
+
+        return tx.resume.create({
+          data: {
+            jobSeekerId: profile.id,
+            name,
+            fileName: stored.safeFileName,
+            storagePath: stored.storagePath,
+            mimeType: "application/pdf",
+            fileSize: file.size,
+            isDefault: txActiveCount === 0,
+          },
+        });
       });
 
       return formatResume(created);

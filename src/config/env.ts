@@ -37,6 +37,22 @@ const envSchema = z.object({
   COOKIE_SAME_SITE: z
     .enum(["lax", "none", "strict"])
     .optional(),
+
+  GEMINI_API_KEY: z.string().trim().optional(),
+
+  GEMINI_MODEL: z.string().trim().min(1).default("gemini-3.5-flash-lite"),
+
+  GEMINI_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(2000)
+    .max(60000)
+    .default(20000),
+
+  AI_CV_REAL_USERS_ENABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);
