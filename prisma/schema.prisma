@@ -104,6 +104,7 @@ model User {
   adminProfile     AdminProfile?
 
   sessions            Session[]
+  aiCvUsages          AiCvUsage[]
   passwordResetTokens PasswordResetToken[]
   emailVerifyTokens   EmailVerificationToken[]
 
@@ -217,6 +218,7 @@ model JobSeekerProfile {
   networkPosts       NetworkPost[]
   networkPostLikes   NetworkPostLike[]
   networkPostComments NetworkPostComment[]
+  generatedCvs       GeneratedCv[]
 
   @@index([specialty])
   @@index([state, city])
@@ -557,6 +559,7 @@ model Job {
   invitations      JobInvitation[]
   moderationLogs   JobModerationLog[]
   quotaReservations JobQuotaReservation[]
+  tailoredCvs       GeneratedCv[]
 
   @@index([employerId, status])
   @@index([status, publishedAt])
@@ -2246,4 +2249,69 @@ model ReferralTransaction {
   @@index([userId, createdAt])
   @@index([rewardId])
   @@map("referral_transactions")
+}
+
+// ============================================================================
+// AI ATS-FRIENDLY CV BUILDER
+// ============================================================================
+
+enum CvTemplateKey {
+  ATS_CLASSIC
+  ATS_CLINICAL
+  ATS_FRESHER
+}
+
+model GeneratedCv {
+  id                String        @id @default(uuid()) @db.Char(36)
+  profileId         String        @map("profile_id") @db.Char(36)
+  title             String        @db.VarChar(160)
+  templateKey       CvTemplateKey @default(ATS_CLASSIC) @map("template_key")
+  targetRole        String?       @map("target_role") @db.VarChar(160)
+  targetJobId       String?       @map("target_job_id") @db.Char(36)
+  cvData            Json          @map("cv_data")
+  aiSuggestions     Json?         @map("ai_suggestions")
+  atsScore          Int?          @map("ats_score")
+  jobMatchScore     Int?          @map("job_match_score")
+  atsReport         Json?         @map("ats_report")
+  lastAiModel          String?       @map("last_ai_model") @db.VarChar(100)
+  lastAiGeneratedAt    DateTime?     @map("last_ai_generated_at")
+  aiGenerationLockedAt DateTime?     @map("ai_generation_locked_at")
+  version              Int           @default(1)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  profile   JobSeekerProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  targetJob Job?             @relation(fields: [targetJobId], references: [id], onDelete: SetNull)
+
+  @@index([profileId, updatedAt])
+  @@index([targetJobId])
+  @@map("generated_cvs")
+}
+
+model AiCvUsage {
+  id              String    @id @default(uuid()) @db.Char(36)
+  userId          String    @map("user_id") @db.Char(36)
+  usageDate       String    @map("usage_date") @db.VarChar(10)
+  count           Int       @default(0)
+  lastGeneratedAt DateTime? @map("last_generated_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, usageDate])
+  @@index([usageDate])
+  @@map("ai_cv_usages")
+}
+
+model AiCvGlobalUsage {
+  usageDate String @id @map("usage_date") @db.VarChar(10)
+  count     Int    @default(0)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("ai_cv_global_usages")
 }
