@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import { adminService } from "../services/admin.service";
+import { currencyService } from "../services/currency.service";
 import { reviewService } from "../services/review.service";
 import { networkFeedGroupService } from "../services/networkFeedGroup.service";
 import { credentialService } from "../services/credential.service";
@@ -772,6 +773,67 @@ export const listAdminPayments = async (
   try {
     const data = await adminService.listPayments();
     sendSuccess(res, "Payments retrieved", data);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const listAdminCurrencies = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const data = await currencyService.listAllCurrencies();
+    sendSuccess(res, "Currencies retrieved", data);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const upsertAdminCurrency = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const admin = getAuthUser(req);
+    const data = await currencyService.upsertCurrency(admin.id, req.body);
+    sendSuccess(res, "Currency saved successfully", data, 201);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateAdminCurrency = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const admin = getAuthUser(req);
+    const code = getParamId(req, "code", "Currency code");
+    const data = await currencyService.updateCurrency(admin.id, code, req.body);
+    sendSuccess(res, "Currency updated successfully", data);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateAdminPlanPrices = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const admin = getAuthUser(req);
+    const id = getParamId(req, "id", "Plan ID");
+    const data = await currencyService.setPlanCurrencyPrices(
+      admin.id,
+      id,
+      req.body
+    );
+    sendSuccess(res, "Plan currency prices updated", data);
   } catch (error) {
     next(error);
   }

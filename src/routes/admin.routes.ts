@@ -45,6 +45,10 @@ import {
   listAdminPlans,
   createAdminPlan,
   updateAdminPlan,
+  updateAdminPlanPrices,
+  listAdminCurrencies,
+  upsertAdminCurrency,
+  updateAdminCurrency,
   listAdminSubscriptions,
   updateAdminSubscriptionStatus,
   revokeTestingSubscriptions,
@@ -138,9 +142,13 @@ router.post("/news/:id/approve", approveAdminNews);
 router.post("/news/:id/reject", rejectAdminNews);
 
 // Membership & Payments
+router.get("/currencies", listAdminCurrencies);
+router.post("/currencies", upsertAdminCurrency);
+router.patch("/currencies/:code", updateAdminCurrency);
 router.get("/plans", listAdminPlans);
 router.post("/plans", createAdminPlan);
 router.patch("/plans/:id", updateAdminPlan);
+router.put("/plans/:id/prices", updateAdminPlanPrices);
 router.get("/subscriptions", listAdminSubscriptions);
 router.post("/subscriptions/revoke-testing", revokeTestingSubscriptions);
 router.patch("/subscriptions/:id/status", updateAdminSubscriptionStatus);

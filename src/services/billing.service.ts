@@ -11,9 +11,16 @@ import {
   findEligibleActiveSubscription,
   syncAndLockUserSubscriptions,
 } from "./entitlement.service";
+import { assertValidCurrencyPrecision } from "./currency.service";
 
 const checkoutSchema = z.object({
   planId: z.string().min(1, "Plan ID is required"),
+  currency: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z]{3}$/, "Currency code must be a 3-letter ISO code")
+    .transform((v) => v.toUpperCase())
+    .optional(),
   billingCycle: z.enum(["monthly", "plan_default"]).optional(),
   mode: z.enum(["NEW", "RENEW"]).default("NEW"),
   idempotencyKey: z.string().trim().min(8).max(128).optional(),
@@ -63,13 +70,47 @@ function formatPlanDto(p: {
   isPopular: boolean;
   createdAt: Date;
   updatedAt: Date;
-}) {
+  planPrices?: Array<{
+    id: string;
+    currencyCode: string;
+    price: Prisma.Decimal;
+    isActive: boolean;
+    currency: {
+      symbol: string;
+      name: string;
+      decimalPlaces: number;
+    };
+  }>;
+}, requestedCurrency?: string) {
+  const prices = (p.planPrices ?? []).map((pp) => ({
+    currencyCode: pp.currencyCode,
+    price: Number(pp.price),
+    symbol: pp.currency.symbol,
+    name: pp.currency.name,
+    decimalPlaces: pp.currency.decimalPlaces,
+  }));
+
+  const targetCode = requestedCurrency?.trim().toUpperCase();
+  const matchedPrice = targetCode
+    ? prices.find((pp) => pp.currencyCode === targetCode)
+    : prices.find((pp) => pp.currencyCode === p.currency) ?? {
+        currencyCode: p.currency,
+        price: Number(p.price),
+        symbol: "₹",
+        name: "Indian Rupee",
+        decimalPlaces: 2,
+      };
+
   return {
     ...p,
     price: Number(p.price),
     monthlyPrice: Number(p.monthlyPrice),
     yearlyPrice: Number(p.yearlyPrice),
     jobPostLimit: p.jobPostLimit ?? 0,
+    prices,
+    displayCurrency: targetCode ?? p.currency,
+    displayPrice: matchedPrice ? matchedPrice.price : null,
+    isAvailableInRequestedCurrency: targetCode ? Boolean(matchedPrice) : true,
   };
 }
 
@@ -136,6 +177,7 @@ function formatSubscriptionDto(s: {
 export interface SubscriptionActivationInput {
   userId: string;
   planId: string;
+  currency?: string;
   billingCycle?: "monthly" | "yearly" | "plan_default";
   mode?: "NEW" | "RENEW";
   idempotencyKey?: string;
@@ -146,17 +188,39 @@ export interface SubscriptionActivationInput {
 }
 
 export const billingService = {
-  async listActivePlans(audience?: "JOB_SEEKER" | "EMPLOYER") {
+  async listActivePlans(
+    audience?: "JOB_SEEKER" | "EMPLOYER",
+    requestedCurrency?: string
+  ) {
     const plans = await prisma.membershipPlan.findMany({
       where: {
         isActive: true,
         durationMonths: { in: [1, 2, 3] },
         ...(audience ? { audience } : {}),
       },
+      include: {
+        planPrices: {
+          where: {
+            isActive: true,
+            currency: { isActive: true },
+          },
+          include: {
+            currency: {
+              select: {
+                symbol: true,
+                name: true,
+                decimalPlaces: true,
+                sortOrder: true,
+              },
+            },
+          },
+          orderBy: { currency: { sortOrder: "asc" } },
+        },
+      },
       orderBy: [{ audience: "asc" }, { durationMonths: "asc" }, { price: "asc" }],
     });
 
-    return plans.map(formatPlanDto);
+    return plans.map((p) => formatPlanDto(p, requestedCurrency));
   },
 
   async getMySubscriptionAndEntitlements(userId: string) {
@@ -368,7 +432,49 @@ export const billingService = {
           }
         }
 
-        const amount = Number(plan.price);
+        const targetCurrency = (input.currency ?? "INR").trim().toUpperCase();
+        const currencyRow = await tx.supportedCurrency.findFirst({
+          where: { code: targetCurrency, isActive: true },
+        });
+        if (!currencyRow) {
+          throw new AppError(
+            `Currency ${targetCurrency} is not supported or inactive.`,
+            400
+          );
+        }
+
+        const planPriceRow = await tx.membershipPlanPrice.findUnique({
+          where: {
+            planId_currencyCode: {
+              planId: plan.id,
+              currencyCode: targetCurrency,
+            },
+          },
+        });
+
+        let amount: number;
+        if (planPriceRow) {
+          if (!planPriceRow.isActive) {
+            throw new AppError(
+              `Plan "${plan.name}" is currently unavailable in ${targetCurrency}.`,
+              400
+            );
+          }
+          amount = Number(planPriceRow.price);
+        } else if (targetCurrency === "INR") {
+          amount = Number(plan.price);
+        } else {
+          throw new AppError(
+            `Plan "${plan.name}" does not have a configured price in ${targetCurrency}.`,
+            400
+          );
+        }
+
+        assertValidCurrencyPrecision(
+          amount,
+          currencyRow.decimalPlaces,
+          targetCurrency
+        );
         if (amount <= 0) {
           throw new AppError(
             "Membership plan price must be configured above 0.",
@@ -433,7 +539,7 @@ export const billingService = {
             planId: plan.id,
             billingCycle,
             pricePaid: amount,
-            currency: plan.currency,
+            currency: targetCurrency,
             status: targetStatus,
             startsAt,
             endsAt,
@@ -486,7 +592,7 @@ export const billingService = {
             invoiceNumber: `INV-${new Date().getFullYear()}-${randomUUID().slice(0, 8).toUpperCase()}`,
             idempotencyKey: input.idempotencyKey ?? null,
             amount,
-            currency: plan.currency,
+            currency: targetCurrency,
             status: "CONFIRMED",
             isTestPayment: input.isTestPayment,
             paidAt: now,
@@ -749,12 +855,13 @@ export const billingService = {
       );
     }
 
-    const { planId, billingCycle, mode, idempotencyKey } =
+    const { planId, currency, billingCycle, mode, idempotencyKey } =
       checkoutSchema.parse(body);
 
     return this.activateSubscriptionTransaction({
       userId,
       planId,
+      currency,
       billingCycle,
       mode,
       idempotencyKey,
@@ -763,6 +870,7 @@ export const billingService = {
       metadata: {
         mode: "DEVELOPMENT_TEST_CHECKOUT",
         requestedMode: mode,
+        currency: currency ?? "INR",
       },
     });
   },

@@ -1,6 +1,8 @@
 import { Router } from "express";
 import {
   listBillingPlans,
+  getBillingCurrencyPreference,
+  updateBillingCurrencyPreference,
   getMySubscription,
   listMyPayments,
   activateFreePlan,
@@ -17,6 +19,8 @@ router.use(authorize("JOB_SEEKER", "EMPLOYER"));
 router.use(csrfProtection);
 
 router.get("/plans", listBillingPlans);
+router.get("/currency-preference", getBillingCurrencyPreference);
+router.patch("/currency-preference", updateBillingCurrencyPreference);
 router.get("/subscription", getMySubscription);
 router.get("/payments", listMyPayments);
 router.post("/activate-free", activateFreePlan);

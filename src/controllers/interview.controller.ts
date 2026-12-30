@@ -61,7 +61,11 @@ export const completeInterview = async (
   try {
     const user = getAuthUser(req);
     const id = getParamId(req, "id", "Interview ID");
-    const interview = await interviewService.completeInterview(user.id, id);
+    const interview = await interviewService.completeInterview(
+      user.id,
+      id,
+      req.body
+    );
     sendSuccess(res, "Interview marked as completed", interview);
   } catch (error) {
     next(error);
@@ -82,6 +86,57 @@ export const cancelInterview = async (
       req.body
     );
     sendSuccess(res, "Interview cancelled", interview);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const sendInterviewReminder = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const user = getAuthUser(req);
+    const id = getParamId(req, "id", "Interview ID");
+    const interview = await interviewService.sendManualReminder(user.id, id);
+    sendSuccess(res, "Interview reminder sent", interview);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const listJobSeekerInterviews = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const user = getAuthUser(req);
+    const result = await interviewService.listJobSeekerInterviews(
+      user.id,
+      req.query
+    );
+    sendSuccess(res, "Interviews retrieved successfully", result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const respondToInterview = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const user = getAuthUser(req);
+    const id = getParamId(req, "id", "Interview ID");
+    const result = await interviewService.respondToInterview(
+      user.id,
+      id,
+      req.body
+    );
+    sendSuccess(res, "Interview response recorded", result);
   } catch (error) {
     next(error);
   }

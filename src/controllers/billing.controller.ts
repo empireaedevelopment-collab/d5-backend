@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import { billingService } from "../services/billing.service";
+import { currencyService } from "../services/currency.service";
 import { sendSuccess } from "../utils/apiResponse";
 import { getAuthUser } from "../utils/requestHelpers";
 
@@ -14,8 +15,60 @@ export const listBillingPlans = async (
       user.role === "JOB_SEEKER" || user.role === "EMPLOYER"
         ? user.role
         : undefined;
-    const plans = await billingService.listActivePlans(audience);
+    const requestedCurrency =
+      typeof req.query.currency === "string" ? req.query.currency : undefined;
+    const resolved = await currencyService.resolveCurrencyForRequest({
+      requestedCurrency,
+      userId: user.id,
+      headers: req.headers,
+    });
+    const plans = await billingService.listActivePlans(
+      audience,
+      resolved.currency.code
+    );
     sendSuccess(res, "Membership plans retrieved", plans);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getBillingCurrencyPreference = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const user = getAuthUser(req);
+    const [currencies, resolved] = await Promise.all([
+      currencyService.listActiveCurrencies(),
+      currencyService.resolveCurrencyForRequest({
+        userId: user.id,
+        headers: req.headers,
+      }),
+    ]);
+    sendSuccess(res, "Currency preference retrieved", {
+      currencies,
+      activeCurrency: resolved.currency,
+      source: resolved.source,
+      detectedCountry: resolved.detectedCountry,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateBillingCurrencyPreference = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const user = getAuthUser(req);
+    const saved = await currencyService.setUserPreferredCurrency(
+      user.id,
+      req.body?.currencyCode
+    );
+    sendSuccess(res, "Preferred currency updated", saved);
   } catch (error) {
     next(error);
   }

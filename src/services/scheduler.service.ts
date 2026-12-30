@@ -1,6 +1,7 @@
 import { prisma } from "../config/database";
 import { Prisma } from "../generated/prisma/client";
 import { adminService } from "./admin.service";
+import { interviewService } from "./interview.service";
 import { createNotification } from "./notification.service";
 
 export interface SchedulerRunSummary {
@@ -9,6 +10,7 @@ export interface SchedulerRunSummary {
   upcomingEventsScanned: number;
   upcomingEventRemindersSent: number;
   expiringMembershipNoticesSent: number;
+  upcomingInterviewRemindersSent: number;
 }
 
 const DEFAULT_INTERVAL_MS = 15 * 60 * 1000;
@@ -241,6 +243,8 @@ async function executeScheduledTasks(): Promise<SchedulerRunSummary> {
   const scheduledNewsPublished = await publishDueScheduledNews();
   const eventResult = await adminService.sendUpcomingEventReminders();
   const expiringMembershipNoticesSent = await notifyExpiringSubscriptions();
+  const upcomingInterviewRemindersSent =
+    await interviewService.dispatchAutomatedInterviewReminders();
 
   return {
     ranAt: new Date().toISOString(),
@@ -248,6 +252,7 @@ async function executeScheduledTasks(): Promise<SchedulerRunSummary> {
     upcomingEventsScanned: eventResult.eventsScanned,
     upcomingEventRemindersSent: eventResult.remindersSent,
     expiringMembershipNoticesSent,
+    upcomingInterviewRemindersSent,
   };
 }
 

@@ -13,6 +13,7 @@ import {
   getPublicCourseById,
   listPublicNews,
   getPublicNewsBySlug,
+  listPublicCurrencies,
   listPublicPlans,
   listPublicCategories,
   listPublicContent,
@@ -34,6 +35,7 @@ router.get("/courses", listPublicCourses);
 router.get("/courses/:id", getPublicCourseById);
 router.get("/news", listPublicNews);
 router.get("/news/:slug", getPublicNewsBySlug);
+router.get("/currencies", listPublicCurrencies);
 router.get("/plans", listPublicPlans);
 router.get("/categories", listPublicCategories);
 router.get("/content", listPublicContent);

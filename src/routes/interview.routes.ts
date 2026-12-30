@@ -5,6 +5,7 @@ import {
   rescheduleInterview,
   completeInterview,
   cancelInterview,
+  sendInterviewReminder,
 } from "../controllers/interview.controller";
 import { authenticate } from "../middleware/auth.middleware";
 import { authorize } from "../middleware/role.middleware";
@@ -21,6 +22,7 @@ router.post("/", scheduleInterview);
 router.patch("/:id", rescheduleInterview);
 router.patch("/:id/complete", completeInterview);
 router.patch("/:id/cancel", cancelInterview);
+router.post("/:id/remind", sendInterviewReminder);
 
 export default router;
 

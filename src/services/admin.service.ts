@@ -2112,7 +2112,23 @@ export const adminService = {
   async listPlans() {
     const plans = await prisma.membershipPlan.findMany({
       orderBy: [{ audience: "asc" }, { durationMonths: "asc" }, { price: "asc" }],
-      include: { _count: { select: { subscriptions: true } } },
+      include: {
+        _count: { select: { subscriptions: true } },
+        planPrices: {
+          include: {
+            currency: {
+              select: {
+                symbol: true,
+                name: true,
+                decimalPlaces: true,
+                isActive: true,
+                sortOrder: true,
+              },
+            },
+          },
+          orderBy: { currency: { sortOrder: "asc" } },
+        },
+      },
     });
     return plans.map((p) => ({
       ...p,
@@ -2121,6 +2137,15 @@ export const adminService = {
       yearlyPrice: Number(p.yearlyPrice),
       jobPostLimit: p.jobPostLimit ?? 0,
       subscriptionsCount: p._count.subscriptions,
+      planPrices: p.planPrices.map((pp) => ({
+        id: pp.id,
+        currencyCode: pp.currencyCode,
+        price: Number(pp.price),
+        isActive: pp.isActive,
+        symbol: pp.currency.symbol,
+        decimalPlaces: pp.currency.decimalPlaces,
+        currencyActive: pp.currency.isActive,
+      })),
     }));
   },
 
@@ -2164,6 +2189,23 @@ export const adminService = {
         isPopular: payload.isPopular,
       },
     });
+    if (created.currency === "INR") {
+      await prisma.membershipPlanPrice.upsert({
+        where: {
+          planId_currencyCode: { planId: created.id, currencyCode: "INR" },
+        },
+        create: {
+          planId: created.id,
+          currencyCode: "INR",
+          price: resolvedPrice,
+          isActive: created.isActive,
+        },
+        update: {
+          price: resolvedPrice,
+          isActive: created.isActive,
+        },
+      });
+    }
     await recordAuditLog(prisma, {
       actorUserId: adminUserId,
       action: "PLAN_CREATED",
@@ -2255,6 +2297,22 @@ export const adminService = {
           : {}),
       },
     });
+    if (resolvedPrice !== undefined && updated.currency === "INR") {
+      await prisma.membershipPlanPrice.upsert({
+        where: {
+          planId_currencyCode: { planId: updated.id, currencyCode: "INR" },
+        },
+        create: {
+          planId: updated.id,
+          currencyCode: "INR",
+          price: resolvedPrice,
+          isActive: updated.isActive,
+        },
+        update: {
+          price: resolvedPrice,
+        },
+      });
+    }
     await recordAuditLog(prisma, {
       actorUserId: adminUserId,
       action: "PLAN_UPDATED",

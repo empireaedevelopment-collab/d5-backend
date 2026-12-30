@@ -5,6 +5,7 @@ import { authService } from "../services/auth.service";
 import { contentService } from "../services/content.service";
 import { jobSeekerJobService } from "../services/jobSeekerJob.service";
 import { billingService } from "../services/billing.service";
+import { currencyService } from "../services/currency.service";
 import { supportService } from "../services/support.service";
 import { sendSuccess } from "../utils/apiResponse";
 import { getParamId } from "../utils/requestHelpers";
@@ -207,6 +208,34 @@ export const getPublicNewsBySlug = async (
   }
 };
 
+export const listPublicCurrencies = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const userId = await resolveOptionalUserId(req);
+    const requestedCurrency =
+      typeof req.query.currency === "string" ? req.query.currency : undefined;
+    const [currencies, resolved] = await Promise.all([
+      currencyService.listActiveCurrencies(),
+      currencyService.resolveCurrencyForRequest({
+        requestedCurrency,
+        userId,
+        headers: req.headers,
+      }),
+    ]);
+    sendSuccess(res, "Supported currencies retrieved", {
+      currencies,
+      detectedCurrency: resolved.currency,
+      detectedCountry: resolved.detectedCountry,
+      source: resolved.source,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const listPublicPlans = async (
   req: Request,
   res: Response,
@@ -217,7 +246,18 @@ export const listPublicPlans = async (
       req.query.audience === "JOB_SEEKER" || req.query.audience === "EMPLOYER"
         ? req.query.audience
         : undefined;
-    const data = await billingService.listActivePlans(audience);
+    const userId = await resolveOptionalUserId(req);
+    const requestedCurrency =
+      typeof req.query.currency === "string" ? req.query.currency : undefined;
+    const resolved = await currencyService.resolveCurrencyForRequest({
+      requestedCurrency,
+      userId,
+      headers: req.headers,
+    });
+    const data = await billingService.listActivePlans(
+      audience,
+      resolved.currency.code
+    );
     sendSuccess(res, "Membership plans retrieved", data);
   } catch (error) {
     next(error);
