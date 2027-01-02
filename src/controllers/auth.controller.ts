@@ -151,6 +151,59 @@ export const getCurrentUser = async (
 };
 
 // ==========================================
+// OPTIONAL SESSION STATUS (GUEST-SAFE)
+// ==========================================
+
+export const getSessionStatus = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    res.setHeader("Cache-Control", "no-store");
+
+    const token = req.cookies?.[env.COOKIE_NAME];
+
+    if (typeof token !== "string" || !token) {
+      res.status(200).json({
+        success: true,
+        message: "No active session",
+        data: {
+          authenticated: false,
+          user: null,
+        },
+      });
+      return;
+    }
+
+    try {
+      const sessionUser = await authService.validateSession(token);
+      const user = await authService.getCurrentUser(sessionUser.id);
+
+      res.status(200).json({
+        success: true,
+        message: "Session active",
+        data: {
+          authenticated: true,
+          user,
+        },
+      });
+    } catch {
+      res.status(200).json({
+        success: true,
+        message: "No active session",
+        data: {
+          authenticated: false,
+          user: null,
+        },
+      });
+    }
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ==========================================
 // LOGOUT
 // ==========================================
 

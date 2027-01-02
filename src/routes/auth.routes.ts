@@ -4,6 +4,7 @@ import { Router } from "express";
 import {
   register,
   login,
+  getSessionStatus,
   getCurrentUser,
   getSocketToken,
   logout,
@@ -33,6 +34,8 @@ const router = Router();
 router.use(csrfProtection);
 
 // Public routes
+
+router.get("/session", getSessionStatus);
 
 router.post(
   "/register",
