@@ -116,3 +116,33 @@ export const downloadResume = async (
   }
 };
 
+export const reuploadResume = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const user = getAuthUser(req);
+    const id = getParamId(req, "id", "Resume ID");
+    const updated = await resumeService.reuploadResumeFile(user.id, id, req.file);
+    sendSuccess(res, "Resume file re-uploaded successfully", updated);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const regenerateResume = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const user = getAuthUser(req);
+    const id = getParamId(req, "id", "Resume ID");
+    const updated = await resumeService.regenerateResumeFromCv(user.id, id);
+    sendSuccess(res, "Resume regenerated from saved CV successfully", updated);
+  } catch (error) {
+    next(error);
+  }
+};
+

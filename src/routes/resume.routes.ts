@@ -7,6 +7,8 @@ import {
   setDefaultResume,
   deleteResume,
   downloadResume,
+  reuploadResume,
+  regenerateResume,
 } from "../controllers/resume.controller";
 import { authenticate } from "../middleware/auth.middleware";
 import { authorize } from "../middleware/role.middleware";
@@ -23,6 +25,8 @@ router.get("/", listResumes);
 router.post("/", uploadResumeFile, uploadResume);
 router.get("/:id", getResumeDetails);
 router.get("/:id/download", downloadResume);
+router.post("/:id/reupload", uploadResumeFile, reuploadResume);
+router.post("/:id/regenerate", regenerateResume);
 router.patch("/:id", updateResume);
 router.patch("/:id/default", setDefaultResume);
 router.delete("/:id", deleteResume);

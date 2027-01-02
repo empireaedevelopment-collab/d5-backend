@@ -9,6 +9,8 @@ import {
   deletePrivateFile,
   savePrivateFile,
 } from "../utils/storage";
+import { cvExportService } from "./cvExport.service";
+import { cvDataSchema } from "../validators/cv.validator";
 import {
   uploadResumeSchema,
   updateResumeSchema,
@@ -16,7 +18,8 @@ import {
 
 function formatResume(
   resume: Resume,
-  availability: PrivateFileAvailability = "AVAILABLE"
+  availability: PrivateFileAvailability = "AVAILABLE",
+  matchedCvId: string | null = null
 ) {
   return {
     id: resume.id,
@@ -27,6 +30,7 @@ function formatResume(
     fileUrl: `/api/v1/job-seeker/resumes/${resume.id}/download`,
     fileAvailable: availability !== "MISSING",
     availabilityStatus: availability,
+    matchedCvId,
     isDefault: resume.isDefault,
     uploadedAt: resume.createdAt.toISOString(),
     updatedAt: resume.updatedAt.toISOString(),
@@ -50,19 +54,40 @@ export const resumeService = {
   async listResumes(userId: string) {
     const profile = await getJobSeekerProfileOrFail(userId);
 
-    const resumes = await prisma.resume.findMany({
-      where: {
-        jobSeekerId: profile.id,
-        isArchived: false,
-      },
-      orderBy: [{ isDefault: "desc" }, { updatedAt: "desc" }],
-    });
+    const [resumes, savedCvs] = await Promise.all([
+      prisma.resume.findMany({
+        where: {
+          jobSeekerId: profile.id,
+          isArchived: false,
+        },
+        orderBy: [{ isDefault: "desc" }, { updatedAt: "desc" }],
+      }),
+      prisma.generatedCv.findMany({
+        where: { profileId: profile.id },
+        orderBy: { updatedAt: "desc" },
+        select: { id: true, title: true },
+      }),
+    ]);
+
+    const cvByTitle = new Map<string, string>();
+    for (const cv of savedCvs) {
+      const key = cv.title.trim().toLowerCase();
+      if (key && !cvByTitle.has(key)) {
+        cvByTitle.set(key, cv.id);
+      }
+    }
 
     const availabilities = await Promise.all(
       resumes.map((r) => checkPrivateFileAvailability(r.storagePath))
     );
 
-    return resumes.map((r, idx) => formatResume(r, availabilities[idx]));
+    return resumes.map((r, idx) =>
+      formatResume(
+        r,
+        availabilities[idx],
+        cvByTitle.get(r.name.trim().toLowerCase()) ?? null
+      )
+    );
   },
 
   async getResumeById(userId: string, resumeId: string) {
@@ -80,8 +105,18 @@ export const resumeService = {
       throw new AppError("Resume not found", 404);
     }
 
-    const availability = await checkPrivateFileAvailability(resume.storagePath);
-    return formatResume(resume, availability);
+    const [availability, matchedCv] = await Promise.all([
+      checkPrivateFileAvailability(resume.storagePath),
+      prisma.generatedCv.findFirst({
+        where: {
+          profileId: profile.id,
+          title: resume.name,
+        },
+        orderBy: { updatedAt: "desc" },
+        select: { id: true },
+      }),
+    ]);
+    return formatResume(resume, availability, matchedCv?.id ?? null);
   },
 
   async uploadResume(
@@ -290,6 +325,154 @@ export const resumeService = {
     }
 
     return resume;
+  },
+
+  async reuploadResumeFile(
+    userId: string,
+    resumeId: string,
+    file?: Express.Multer.File
+  ) {
+    if (!file || !file.buffer?.length) {
+      throw new AppError("Please select a PDF resume file", 400);
+    }
+
+    if (file.size > RESUME_MAX_SIZE_BYTES) {
+      throw new AppError("Resume file must not exceed 5 MB", 400);
+    }
+
+    const pdfSignature = file.buffer.subarray(0, 5).toString("ascii");
+    if (pdfSignature !== "%PDF-") {
+      throw new AppError("Invalid PDF file format", 400);
+    }
+
+    const profile = await getJobSeekerProfileOrFail(userId);
+
+    const existing = await prisma.resume.findFirst({
+      where: {
+        id: resumeId,
+        jobSeekerId: profile.id,
+        isArchived: false,
+      },
+    });
+
+    if (!existing) {
+      throw new AppError("Resume not found", 404);
+    }
+
+    const stored = await savePrivateFile({
+      folder: "resumes",
+      ownerId: profile.id,
+      originalName: file.originalname,
+      buffer: file.buffer,
+      extension: "pdf",
+    });
+
+    try {
+      const updated = await prisma.resume.update({
+        where: { id: existing.id },
+        data: {
+          fileName: stored.safeFileName,
+          storagePath: stored.storagePath,
+          mimeType: "application/pdf",
+          fileSize: file.size,
+        },
+      });
+
+      if (existing.storagePath && existing.storagePath !== stored.storagePath) {
+        await deletePrivateFile(existing.storagePath);
+      }
+
+      const matchedCv = await prisma.generatedCv.findFirst({
+        where: { profileId: profile.id, title: updated.name },
+        orderBy: { updatedAt: "desc" },
+        select: { id: true },
+      });
+
+      return formatResume(updated, "AVAILABLE", matchedCv?.id ?? null);
+    } catch (error) {
+      await deletePrivateFile(stored.storagePath);
+      throw error;
+    }
+  },
+
+  async regenerateResumeFromCv(userId: string, resumeId: string) {
+    const profile = await getJobSeekerProfileOrFail(userId);
+
+    const existing = await prisma.resume.findFirst({
+      where: {
+        id: resumeId,
+        jobSeekerId: profile.id,
+        isArchived: false,
+      },
+    });
+
+    if (!existing) {
+      throw new AppError("Resume not found", 404);
+    }
+
+    const matchedCv = await prisma.generatedCv.findFirst({
+      where: {
+        profileId: profile.id,
+        title: existing.name,
+      },
+      orderBy: { updatedAt: "desc" },
+      select: {
+        id: true,
+        title: true,
+        cvData: true,
+        templateKey: true,
+        targetRole: true,
+      },
+    });
+
+    if (!matchedCv) {
+      throw new AppError(
+        "No matching saved CV found to regenerate this resume.",
+        404
+      );
+    }
+
+    const parsedCvData = cvDataSchema.parse(matchedCv.cvData);
+    const buffer = await cvExportService.generatePdfBuffer({
+      cvData: parsedCvData,
+      templateKey: matchedCv.templateKey,
+      targetRole: matchedCv.targetRole,
+    });
+    const safeBase =
+      (matchedCv.title || "d5-connect-cv")
+        .replace(/[^a-zA-Z0-9_-]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 60) || "d5-connect-cv";
+    const fileName = `${safeBase}.pdf`;
+
+    const stored = await savePrivateFile({
+      folder: "resumes",
+      ownerId: profile.id,
+      originalName: fileName,
+      buffer,
+      extension: "pdf",
+    });
+
+    try {
+      const updated = await prisma.resume.update({
+        where: { id: existing.id },
+        data: {
+          fileName: stored.safeFileName,
+          storagePath: stored.storagePath,
+          mimeType: "application/pdf",
+          fileSize: buffer.length,
+        },
+      });
+
+      if (existing.storagePath && existing.storagePath !== stored.storagePath) {
+        await deletePrivateFile(existing.storagePath);
+      }
+
+      return formatResume(updated, "AVAILABLE", matchedCv.id);
+    } catch (error) {
+      await deletePrivateFile(stored.storagePath);
+      throw error;
+    }
   },
 };
 

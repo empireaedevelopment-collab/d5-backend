@@ -221,13 +221,30 @@ export async function streamPrivateFile(
       expires_at: Math.floor(Date.now() / 1000) + 120,
     });
 
-    const upstream = await fetch(signedUrl);
-    if (!upstream.ok) {
-      throw new AppError(missingMsg, upstream.status === 404 ? 404 : 502);
+    let upstream: globalThis.Response;
+    try {
+      upstream = await fetch(signedUrl);
+    } catch {
+      throw new AppError(
+        "Unable to retrieve the file from storage right now. Please retry.",
+        502
+      );
     }
+
+    if (!upstream.ok) {
+      if (upstream.status === 404) {
+        throw new AppError(missingMsg, 404);
+      }
+      throw new AppError(
+        "Unable to retrieve the file from storage right now. Please retry.",
+        502
+      );
+    }
+
     const buf = Buffer.from(await upstream.arrayBuffer());
 
-    res.setHeader("Content-Type", options.mimeType);
+    res.setHeader("Content-Type", options.mimeType || "application/pdf");
+    res.setHeader("Content-Length", String(buf.length));
     res.setHeader(
       "Content-Disposition",
       `${disposition}; filename="${sanitizedName}"`
